@@ -1,2 +1,27 @@
-# carequeue-one
-CareQueue One · Single-doctor SRP prototype with an ESP32 hub and ESP8266 doctor panel
+# CareQueue One
+
+[Patient booking](https://vaishnavkrishnan2005-hub.github.io/carequeue-one/#patient) · [Staff](https://vaishnavkrishnan2005-hub.github.io/carequeue-one/#staff) · [Waiting room](https://vaishnavkrishnan2005-hub.github.io/carequeue-one/#display) · [Kiosk](https://vaishnavkrishnan2005-hub.github.io/carequeue-one/#kiosk)
+
+A single-doctor SRP prototype for General Medicine, Room 04. Only simulated A-series tokens are used. This project has its own queue database, device settings, local storage and test clock.
+
+## Run the demonstration
+
+1. For a software rehearsal, sign in to Staff. Start a new test at 8 AM and open the test patient link on another tab or phone. Starting a new test resets the shared rehearsal queue only.
+2. Issue a walk-in A001, then book A002 online with no preference. Set time to 8:50 AM and confirm the online patient's arrival. A preferred appointment can delay the call. Patients can also report a delay, cancel or check in after being called.
+3. Jump to 9 AM. Start consultation opens the room. Call next token calls A001. Use the waiting-room screen and enable sound once. Browser announcements support English, Malayalam and Hindi.
+4. Advance again to call A002. A patient who has not checked in can still answer the call. Advancing past an unanswered call or marking absent moves that token to the missed list. Recall places it next.
+5. Try the emergency halt, repeat, visit timer, breaks, manual or automatic average, priority and staff insights. Return to real time before using hardware.
+
+## How estimates work
+
+Online booking runs from 8 AM to 8 PM IST. Consultations start from 9 AM. Each confirmed booking takes the next number, independent of the appointment slot. Walk-ins and online patients share the queue. By default alternate slots are reserved, starting with a walk-in slot. Staff can adjust the split. A simultaneous walk-in takes priority within the one-second online booking window.
+
+A flexible patient's estimate starts from 9 AM or the current time, whichever comes later. Multiply patients ahead by average consultation minutes, subtract elapsed progress on the active visit up to one average, then add remaining break time. A preferred time or reported late arrival can move the estimate later. Recommended arrival is 15 minutes before the estimate. Automatic averaging uses up to five completed visits and starts with the configured average.
+
+## Build and test
+
+[Hardware setup and upload order](hardware/BUILD.md) · [Wiring](hardware/README.md) · [Optional keypad kiosk](hardware/KIOSK.md)
+
+Use Node 24. Run `npm ci`, `npm test`, then `npm run build`. GitHub Pages serves index.html. The backend uses src/service.ts, src/hub.ts and src/queue.ts. The standalone adapter and schema are in server/. Configure DB, STAFF_HASH and COUNTER_HASH privately. Device keys and Wi-Fi settings must stay out of Git. Staff access is for a simulated classroom prototype only.
+
+The live queue and test queue are separate. The ESP32 talks to the real-time queue only. Prepare for offline use before disconnecting the internet. Without a completed handover, the hub cannot safely issue tokens offline.
