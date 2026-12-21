@@ -16,7 +16,7 @@ A single-doctor SRP prototype for General Medicine, Room 04. Only simulated A-se
 
 Online booking runs from 8 AM to 8 PM IST. Consultations start from 9 AM. Each confirmed booking takes the next number, independent of the appointment slot. Walk-ins and online patients share the queue. By default alternate slots are reserved, starting with a walk-in slot. Staff can adjust the split. A simultaneous walk-in takes priority within the one-second online booking window.
 
-A flexible patient's estimate starts from 9 AM or the current time, whichever comes later. Multiply patients ahead by average consultation minutes, subtract elapsed progress on the active visit up to one average, then add remaining break time. A preferred time or reported late arrival can move the estimate later. Recommended arrival is 15 minutes before the estimate. Automatic averaging uses up to five completed visits and starts with the configured average.
+The forecast starts at 9 AM or now, whichever is later. It accounts for the remaining current visit and any break, then schedules one person at a time using the average duration. Each step takes the first eligible patient in queue order. A preferred time and a reported arrival time are lower bounds. If nobody is ready, the forecast advances to the earliest eligible time. A late start only delays a reservation when the queue actually runs into it. Empty slots add no wait. The timeline, people ahead and connected doctor display use this projected order. Only an explicit call moves a waiting patient into consultation. Recommended arrival is 15 minutes before the estimate. Automatic averaging uses up to five completed visits and starts with the configured average.
 
 ## Build and test
 

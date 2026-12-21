@@ -1,6 +1,6 @@
 // Hub protocol v2. Only the ESP32 may allocate in hardware mode. The cloud
 // applies a contiguous, idempotent stream of operations from its journal.
-import {update,all,slots,midnight,minute,clinicStart,type State} from './queue.ts'
+import {serviceOrder,update,all,slots,midnight,minute,clinicStart,type State} from './queue.ts'
 export type Pending={slot?:number,preferred?:number,key:string,room:number,due:number,order:number,walk?:boolean,onlineDeadline?:number}
 export type Hub={manualCall?:boolean,supportsCancel?:boolean,uid:string,ack:number,seen:number,ready:boolean,drain:boolean}
 export type Device={seen:number,backup:boolean}
@@ -49,9 +49,11 @@ export function changeMode(d:Doc,value:string,r:number,now:number){
  d.q=update(d.q,'mode',r,value)
 }
 function image(q:State){
- return q.lines.map((l,i)=>({started:!!(l.session?.started||l.list[0]),waiting:!l.list[0],
-  list:l.list[0]?l.list.slice(0,cap):q.mode==='hardware'?l.list.slice(1,cap+1):[],standby:l.list[0]?undefined:l.list[1],missed:l.missed.slice(0,cap),last:last(q,i),
-  call:l.call,halted:l.halted,delay:l.delay,changes:l.changes}))
+ return q.lines.map((l,i)=>{
+  const order=q.mode==='desk'?serviceOrder(l):l.list
+  return {started:!!(l.session?.started||l.list[0]),waiting:!l.list[0],
+  list:l.list[0]?order.slice(0,cap):q.mode==='hardware'?l.list.slice(1,cap+1):[],standby:l.list[0]?undefined:order[1],missed:l.missed.slice(0,cap),last:last(q,i),
+  call:l.call,halted:l.halted,delay:l.delay,changes:l.changes}})
 }
 const localOps=['walk','online','next','miss','repeat','recall','halt','unhalt','full','cancel','kept']
 function replay(d:Doc,event:any,now:number){

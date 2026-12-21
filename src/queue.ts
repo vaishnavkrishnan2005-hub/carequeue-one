@@ -12,12 +12,13 @@ export type Line=State['lines'][number]
 export const all=(l:Line)=>[...l.list,...l.missed,...l.done].filter(Boolean)
 export const where=(s:State,id:string)=>s.lines.findIndex(l=>all(l).includes(id))
 export const avg=(l:Line)=>l.automatic&&l.history.length?Math.round(l.history.reduce((a,b)=>a+b,0)/l.history.length):l.minutes
-export function estimate(l:Line,id:string){
+export function estimate(l:Line,id:string,plan?:ReturnType<typeof forecast>){
  const i=id?l.list.indexOf(id):-1
- const ahead=i>0&&!l.list[0]?i-1:i
+ const slot=l.session&&i>0?(plan??forecast(l)).get(id):undefined
+ const ahead=slot?.ahead??(i>0&&!l.list[0]?i-1:i)
  if(ahead<0)return {ahead:0,wait:0,status:l.missed.includes(id)?'missed':l.done.includes(id)?'done':'unknown'}
  if(l.halted)return {ahead,wait:0,status:'halted'}
- if(l.session&&i>0&&id!=='new')return {ahead,wait:Math.max(0,Math.ceil((expected(l,id)-l.session.now)/minute)),status:'waiting'}
+ if(l.session&&slot)return {ahead,wait:Math.max(0,Math.ceil((slot.at-l.session.now)/minute)),status:'waiting'}
  return {ahead,wait:Math.max(0,ahead*avg(l)- (ahead?Math.min(l.elapsed,avg(l)):0))+l.delay,status:ahead?'waiting':l.delay?'paused':'serving'}
 }
 export const limit=(n:number,max=30)=>Math.min(max,Math.max(1,Math.round(n)||1))
@@ -39,6 +40,7 @@ export function update(prev:State,type:string,r=0,value:any=null,preferred=0,cho
   s.floor[i]=Math.max(s.floor[i],Number(value.slice(1)))
   l.list=l.list.filter(x=>x!==value)
   l.missed=l.missed.filter(x=>x!==value)
+  if(l.session)delete l.session.places[value]
   delete s.source[value];delete s.predictions[value];delete s.waited[value]
   if(s.sel===value)s.sel=''
  }
@@ -150,18 +152,38 @@ export function slots(l:Line,_r:number,walk=false,heldTime=0){
  }
  return result
 }
+// Forecast and Next use the same eligibility rule. A delayed start consumes
+// spare time before a booking, without shifting the booking itself.
+function readyAt(p?:Place){
+ return Math.max(p?.fixed?p.at:0,p&&!p.arrived?p.eta:0)
+}
+export function forecast(l:Line){
+ const a=l.session, plan=new Map<string,{at:number,ahead:number}>()
+ if(!a)return plan
+ const duration=avg(l), active=!!l.list[0]
+ let ahead=Number(active)
+ let cursor=Math.max(a.now,midnight(a.now)+clinicStart*minute)
+     +(l.delay+(active?Math.max(0,duration-l.elapsed):0))*minute
+ const pending=l.list.slice(1).filter(Boolean).map(id=>({id,due:readyAt(a.places[id])}))
+ while(pending.length){
+  // Keep staff priority and slot order among eligible patients.
+  let i=0
+  for(let j=0;j<pending.length;j++){
+   if(pending[j].due<=cursor){i=j;break}
+   if(pending[j].due<pending[i].due)i=j
+  }
+  const [{id,due}]=pending.splice(i,1)
+  cursor=Math.max(cursor,due)
+  plan.set(id,{at:cursor,ahead:ahead++})
+  cursor+=duration*minute
+ }
+ return plan
+}
+export function serviceOrder(l:Line,plan=forecast(l)){
+ return l.session?[l.list[0]||'',...plan.keys()]:l.list
+}
 export function expected(l:Line,id:string){
- const a=l.session,p=a?.places[id]
- if(!a||!p)return 0
- const index=l.list.indexOf(id)
- const waiting=Math.max(0,index-(l.list[0]?0:1))
- // Empty reservations do not count as patients. Before opening, count
- // actual patients from 09:00 IST. A preferred time remains a lower bound.
- const opening=midnight(a.now)+clinicStart*minute
- const live=Math.max(a.now,opening)+(Math.max(0,waiting*avg(l)-Math.min(avg(l),l.elapsed))+l.delay)*minute
- const delay=Math.max(0,(a.started||a.now)-(p.baseline??a.anchor))
- const planned=p.at+delay
- return Math.max(live,p.eta,p.fixed?planned:0)
+ return forecast(l).get(id)?.at??(id&&id===l.list[0]?l.session?.now??0:0)
 }
 function allocate(s:State,r:number,source:string,preferred:number,chosenTime:number){
  const l=s.lines[r],a=l.session!,walk=source==='walk-in'
@@ -188,8 +210,7 @@ function callReady(l:Line){
  l.list=['']
  for(const token of waiting){
   const p=a.places[token]
-  const due=p?.fixed?p.at+Math.max(0,a.started-(p.baseline??a.anchor)):0
-  if(l.list[0]||due>a.now||(!p?.arrived&&p?.eta>a.now)){l.list.push(token);continue}
+  if(l.list[0]||readyAt(p)>a.now){l.list.push(token);continue}
   l.list[0]=token
   a.through=Math.max(a.through,p?.index||0)
  }

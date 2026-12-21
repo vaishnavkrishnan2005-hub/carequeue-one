@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {createHash,randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 import {fresh,handle} from './src/service.ts'
-import {estimate,slots,expected,avg} from './src/queue.ts'
+import {estimate,slots,expected,avg,serviceOrder} from './src/queue.ts'
 const sha=k=>createHash('sha256').update(k).digest('hex')
 function setup(seed=true,start=100000){
  const sqlite=new DatabaseSync(':memory:')
@@ -623,4 +623,63 @@ test('offline standby, room start, explicit call, reconnect and idle refill',asy
  assert.equal(back.rooms[0].started,true)
 
 
+})
+
+test('1:16 PM mixed queue keeps preferred times, fills gaps and never overlaps',async()=>{
+ const {call,tick}=setup(null,openAt+310*min)
+ const ids=[]
+ for(const offset of [315,0,335,0,0,425,365]){
+  const id=randomUUID()
+  ids.push(id)
+  await call('','book',{id,value:offset?openAt+offset*min:null})
+ }
+ tick(6*min)
+ const l=(await call()).queue.lines[0]
+ assert.deepEqual(l.list,['','A001','A002','A003','A004','A005','A007','A006'])
+ const order=serviceOrder(l).slice(1)
+ assert.deepEqual(order,['A001','A002','A004','A005','A003','A007','A006'])
+ assert.deepEqual(order.map(t=>estimate(l,t).wait),[0,5,10,15,20,49,109])
+ assert.deepEqual(order.map(t=>estimate(l,t).ahead),[0,1,2,3,4,5,6])
+ assert.equal(estimate(l,'A001').status,'waiting')
+ tick(10*min)
+ const opened=(await call('staff','next')).queue.lines[0]
+ assert.equal(expected(opened,'A006'),openAt+425*min)
+ assert.equal(opened.list[0],'')
+ assert.equal((await call('staff','next',{changes:1})).queue.lines[0].list[0],'A001')
+})
+test('ESP standby and doctor call skip a future reservation, then honor its original time',async()=>{
+ const {call,tick}=setup(null,openAt+310*min)
+ const value=openAt+315*min
+ await call('','book',{value})
+ await call('','book')
+ tick(2*min)
+ const sync=(epoch,commands=[])=>call('counter','sync',{...packet,epoch,autoV1:true,commands})
+ const board=await sync(0)
+ assert.equal(board.rooms[0].standby,'A002')
+ const next=(snap,id)=>sync(snap.epoch,[[0,'next',snap.rooms[0].changes,id.repeat(24)]])
+ const started=await next(board,'a')
+ assert.equal(started.rooms[0].standby,'A002')
+ const first=await next(started,'b')
+ assert.deepEqual(first.rooms[0].list,['A002','A001'])
+ assert.equal(expected((await call()).queue.lines[0],'A001'),value+2*min)
+ tick(3*min)
+ const reconnect=await sync(first.epoch)
+ assert.equal((await next(reconnect,'c')).rooms[0].list[0],'A001')
+})
+test('walk-in share reserves slots, cancellation frees time without recycling IDs',async()=>{
+ const {call,tick}=setup(null,openAt)
+ const first=(await call()).queue.lines[0]
+ assert.deepEqual(slots(first,0,true).slice(0,3).map(x=>x.index),[1,3,5])
+ assert.deepEqual(slots(first,0).slice(0,3).map(x=>x.index),[2,4,6])
+ const value=openAt+65*min,id=randomUUID()
+ await call('','book',{id,value});tick(1100)
+ assert.equal((await call('','book',{id})).ticket,'A001')
+ await call('','cancel',{id,value:'A001'})
+ const other=randomUUID()
+ await call('','book',{id:other,value});tick(1100)
+ assert.equal((await call('','book',{id:other})).ticket,'A002')
+ const l=(await call('staff','share',{value:30,changes:1})).queue.lines[0]
+ assert.equal(slots(l,0,true).filter(x=>x.index<=10).length,3)
+ assert.equal(slots(l,0).filter(x=>x.index<=10).length,6)
+ assert.equal(l.session.places.A002.at,value)
 })
