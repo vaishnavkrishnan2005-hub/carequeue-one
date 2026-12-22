@@ -1,6 +1,6 @@
 // CareQueue prototype. A single optimistic transaction serializes all room changes.
 // This module runs only on the queue service. No credentials are built into Pages.
-import {initial,update,slots,schedule,midnight,minute,clinicStart,bookingOpen,openForBooking,clinicEnd,clock} from './queue.ts'
+import {remainingVisit,initial,update,slots,schedule,midnight,minute,clinicStart,bookingOpen,openForBooking,clinicEnd,clock} from './queue.ts'
 type Role='guest'|'staff'|'doctor'|'counter'
 import {control,doctorKeys,sync,link,canBook,changeMode,last,cap,type Doc} from './hub.ts'
 export const fresh=(now?:number):Doc=>({schema:3,q:now===undefined?initial():schedule(initial(),now),pending:[],tickets:{},ops:{},devices:{},burst:[]})
@@ -62,6 +62,20 @@ export function apply(d:Doc,b:any,role:Role,now:number,mark:()=>void){
  if(!Number.isInteger(r)||r!==0)return err('Choose a room.',400)
  const q=d.q,l=q.lines[r]
  const key=role+'-'+id
+ // Simulated inputs go through the same hub handshake and command
+ // validation as physical switches, but can only address the rehearsal row.
+ let simulation:string|undefined
+ if(op==='simulate'){
+  if(!staff||b.test!==true)return err('Staff test access required.',403)
+  if(!['walk',...doctorKeys].includes(value)||typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))return err('Invalid simulator input.',400)
+  if(b.round!==q.round||b.epoch!==q.epoch||q.mode!=='desk')return err('Refresh the test queue.')
+  const packet={uid:'0000000000000001',epoch:q.epoch,base:0,left:0,events:[],autoV1:true,doctors:1,backup:false}
+  const handshake=sync(d,{...packet,commands:[]},now,mark)
+  const ref=id.replaceAll('-','').slice(0,24)
+  const ack=sync(d,{...packet,epoch:handshake.epoch,commands:[[0,value,b.changes,ref]]},now,mark) as any
+  simulation=ack.results[ref]
+  if(simulation==='expired'||simulation==='rejected')return err('Input rejected. Check the test clock and room status.')
+ }
  if(op==='sync'){
   if(role!=='counter')return err('Master access required.',403)
   return reply(sync(d,b,now,mark))
@@ -149,7 +163,7 @@ export function apply(d:Doc,b:any,role:Role,now:number,mark:()=>void){
  }else if(op==='rate'){
   if(!Number.isInteger(value)||value<1||value>5||b.round!==q.round||!l.done.includes(id))return err('Complete the visit first.')
   if(q.ratings[id]!==value){d.q=update({...q,sel:id},op,r,value);mark()}
- }else if(op!=='state'&&op!=='login'){
+ }else if(op!=='state'&&op!=='login'&&op!=='simulate'){
   if(!actions.includes(op)||!staff)return err('Staff access required.',403)
   if(!validKey(id))return err('Invalid command reference.',400)
   if(!d.ops[key]){
@@ -199,13 +213,13 @@ export function apply(d:Doc,b:any,role:Role,now:number,mark:()=>void){
  const ticket=op==='issue'||op==='book'?d.tickets[key]:undefined
  // Patients need order and timing, never visits, feedback, control logs or keys.
  const queue=staff?state:{...state,sel:'',source:{},visits:[],ratings:{},waited:{},predictions:{},
-   lines:state.lines.map(({history,skips,returns:back,...line})=>({...line,history:history.length?[Math.round(history.reduce((a,b)=>a+b,0)/history.length)]:[],skips:0,returns:0}))}
+   lines:state.lines.map(({history,skips,returns:back,...line})=>({...line,remaining:remainingVisit({...line,history,skips,returns:back}),history:history.length?[Math.round(history.reduce((a,b)=>a+b,0)/history.length)]:[],skips:0,returns:0}))}
  const devices=staff?Object.fromEntries(Object.entries(d.devices).map(([name,v])=>[name,{online:now-v.seen<16000,backup:v.backup}])):undefined
  // Requests that lost their HTTP response can check the reference without
  // placing a new booking. No sequential token lookup can claim a receipt.
  const ref=role==='guest'&&validKey(b.lookup)&&b.lookupRound===state.round?'guest-'+b.lookup:''
  const receipt=ref?(d.tickets[ref]||(d.pending.some(p=>p.key===ref)?'pending':'missing')):undefined
- return reply({control:staff?control(d,now):undefined,cancelling:d.withdraw?.map(w=>w.token)||[],queue,ticket,staff,devices,receipt,link:link(d,now),booking:canBook(d,now)&&(!state.lines[0].session||openForBooking(now)&&state.lines[0].session.day===midnight(now)),handover:!!d.hub?.drain})
+ return reply({simulation,control:staff?control(d,now):undefined,cancelling:d.withdraw?.map(w=>w.token)||[],queue,ticket,staff,devices,receipt,link:link(d,now),booking:canBook(d,now)&&(!state.lines[0].session||openForBooking(now)&&state.lines[0].session.day===midnight(now)),handover:!!d.hub?.drain})
 }
 export async function handle(req:Request,env:any,clock=Date.now){
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':'POST, GET, OPTIONS','Access-Control-Allow-Headers':'Content-Type'}})
@@ -255,6 +269,7 @@ export async function handle(req:Request,env:any,clock=Date.now){
   if(setting){
    // Set a running IST clock. Changing it never rewinds completed visits.
    if(b.restart===true){
+    delete d.auto;delete d.physical;delete d.deskCommands
     const q=schedule(update(d.q,'reset'),now,d.q.lines.map(l=>l.session!.share))
     Object.assign(d,fresh(),{q})
    }else{
@@ -262,7 +277,8 @@ export async function handle(req:Request,env:any,clock=Date.now){
     if(d.pending.length)return err('Finish the pending booking before changing time.')
     d.q.version++
    }
-   now=midnight(now)+b.value*minute
+   if(b.advance===true&&(![1,5,10,15].includes(b.value)||b.restart||midnight(now+b.value*minute)!==midnight(now)))return err("Choose a time within today.")
+   now=(b.advance===true?now:midnight(now))+b.value*minute
    d.offset=now-real
    d.burst=[]
    dirty=true
@@ -275,7 +291,7 @@ export async function handle(req:Request,env:any,clock=Date.now){
    if(d.q.mode==='desk'&&l.list[0]&&a.places[l.list[0]]?.arrived&&!l.halted&&!l.delay){
     if(!a.timerAt||a.timerAt>now){a.timerAt=now;dirty=true}
     const delta=Math.floor((now-a.timerAt)/minute)
-    const added=Math.min(30-l.elapsed,delta)
+    const added=Math.min(1440-l.elapsed,delta)
     if(added)for(const t of l.list.slice(1))d.q.waited[t]=(d.q.waited[t]||0)+added
     l.elapsed+=added
     a.timerAt+=delta*minute

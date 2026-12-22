@@ -1,7 +1,7 @@
 export const rooms=['04'], clinics=['General Medicine']
 export const ids=(prefix:string,start:number,count:number)=>Array.from({length:count},(_,i)=>prefix+String(start+i).padStart(3,'0'))
 function line(list:string[],minutes:number){
- return {session:undefined as Session|undefined,list,minutes,halted:false,call:0,changes:0,automatic:false,elapsed:0,delay:0,missed:[] as string[],done:[] as string[],history:[] as number[],skips:0,returns:0}
+ return {remaining:undefined as number|undefined,session:undefined as Session|undefined,list,minutes,halted:false,call:0,changes:0,automatic:false,elapsed:0,delay:0,missed:[] as string[],done:[] as string[],history:[] as number[],skips:0,returns:0}
 }
 export function initial(){
  return {version:0,manualCall:false,floor:[0],epoch:0,mode:"desk",round:0,source:{} as Record<string,string>,sel:'',lines:[line([],5)],ratings:{} as Record<string,number>,
@@ -12,6 +12,20 @@ export type Line=State['lines'][number]
 export const all=(l:Line)=>[...l.list,...l.missed,...l.done].filter(Boolean)
 export const where=(s:State,id:string)=>s.lines.findIndex(l=>all(l).includes(id))
 export const avg=(l:Line)=>l.automatic&&l.history.length?Math.round(l.history.reduce((a,b)=>a+b,0)/l.history.length):l.minutes
+// Estimate the unfinished visit without adding it to completed history.
+// Patient snapshots carry only the aggregate, never individual durations.
+export function remainingVisit(l:Line){
+ if(!l.list[0])return 0
+ if(l.remaining!==undefined)return l.remaining
+ const typical=avg(l)
+ if(l.elapsed<typical)return typical-l.elapsed
+ const longer=l.automatic?l.history.filter(n=>n>l.elapsed):[]
+ if(longer.length)return Math.ceil(longer.reduce((sum,n)=>sum+n-l.elapsed,0)/longer.length)
+ // No longer example available. Reassess in short intervals.
+ const window=Math.max(1,Math.min(5,Math.ceil(typical/4)))
+ const base=l.automatic?Math.max(typical,...l.history):typical
+ return window-((l.elapsed-base)%window)
+}
 export function estimate(l:Line,id:string,plan?:ReturnType<typeof forecast>){
  const i=id?l.list.indexOf(id):-1
  const slot=l.session&&i>0?(plan??forecast(l)).get(id):undefined
@@ -19,7 +33,7 @@ export function estimate(l:Line,id:string,plan?:ReturnType<typeof forecast>){
  if(ahead<0)return {ahead:0,wait:0,status:l.missed.includes(id)?'missed':l.done.includes(id)?'done':'unknown'}
  if(l.halted)return {ahead,wait:0,status:'halted'}
  if(l.session&&slot)return {ahead,wait:Math.max(0,Math.ceil((slot.at-l.session.now)/minute)),status:'waiting'}
- return {ahead,wait:Math.max(0,ahead*avg(l)- (ahead?Math.min(l.elapsed,avg(l)):0))+l.delay,status:ahead?'waiting':l.delay?'paused':'serving'}
+ return {ahead,wait:(ahead?(ahead-1)*avg(l)+remainingVisit(l):0)+l.delay,status:ahead?'waiting':l.delay?'paused':'serving'}
 }
 export const limit=(n:number,max=30)=>Math.min(max,Math.max(1,Math.round(n)||1))
 export function update(prev:State,type:string,r=0,value:any=null,preferred=0,chosenTime=preferred){
@@ -63,7 +77,7 @@ export function update(prev:State,type:string,r=0,value:any=null,preferred=0,cho
  if(type==='resume')l.delay=0
  if(type==='tick'&&id){
   if(l.delay){pass(1,true);l.delay--}
-  else if(l.elapsed<30){pass(1);l.elapsed++}
+  else if(l.elapsed<1440){pass(1);l.elapsed++}
  }
  // The first Next opens a connected room, without examining the waiting list.
  if(type==='next'&&l.session&&s.mode==='desk'){
@@ -163,7 +177,7 @@ export function forecast(l:Line){
  const duration=avg(l), active=!!l.list[0]
  let ahead=Number(active)
  let cursor=Math.max(a.now,midnight(a.now)+clinicStart*minute)
-     +(l.delay+(active?Math.max(0,duration-l.elapsed):0))*minute
+     +(l.delay+remainingVisit(l))*minute
  const pending=l.list.slice(1).filter(Boolean).map(id=>({id,due:readyAt(a.places[id])}))
  while(pending.length){
   // Keep staff priority and slot order among eligible patients.

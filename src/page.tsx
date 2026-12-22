@@ -4,7 +4,7 @@ import React,{useState,useRef,useEffect} from 'react'
 import {createRoot} from 'react-dom/client'
 import {LockKeyhole,LogOut,UserRound,Stethoscope,RotateCcw,MapPin,Clock3,Radio,Ticket,UsersRound,Calculator,Minus,Plus,Check,X,BellRing,FlaskConical,Hospital,Timer,Grid3x3,Monitor,ChartColumn,Volume2,QrCode,Delete,Printer,Pause,Play,Languages,ChevronDown} from 'lucide-react'
 import {useQueue} from './local'
-import {forecast,serviceOrder,bookingOpen,clinicStart,clinicEnd,openForBooking,minute,midnight,slots,expected,clock,rooms,clinics,all,avg,estimate,where,limit, type State,type Line} from './queue'
+import {remainingVisit,forecast,serviceOrder,bookingOpen,clinicStart,clinicEnd,openForBooking,minute,midnight,slots,expected,clock,rooms,clinics,all,avg,estimate,where,limit, type State,type Line} from './queue'
 import QR from 'qrcode-generator'
 import jsQR from 'jsqr'
 const routes=['patient','staff','kiosk','display','admin']
@@ -23,7 +23,7 @@ function summary(l:Line,t:string,r:number,g:number){
   return {title,msg,voice:title+'. '+msg,ml:['halt']}
  }
  const title=status==='missed'?['Token missed','ടോക്കൺ വിട്ടുപോയി','टोकन छूट गया']:status==='done'?['Visit complete','പരിശോധന കഴിഞ്ഞു','जाँच पूरी हुई']:status==='serving'?['It’s your turn!','നിങ്ങളുടെ ഊഴം!','आपकी बारी है!']:status==='paused'?['On break','ഇടവേള','विराम']:waitLabels
- const msg=status==='missed'?['Ask staff to rejoin the queue.','വീണ്ടും ചേരാൻ കൗണ്ടറിൽ അറിയിക്കുക.','दोबारा जुड़ने के लिए काउंटर पर जाएँ।']:status==='done'?['Thank you for visiting.','നന്ദി.','धन्यवाद।']:status==='serving'?['Please proceed to Room '+rooms[r]+'.','റൂം '+rooms[r]+' ലേക്ക് വരൂ.','कमरा '+rooms[r]+' में जाएँ।']:l.delay?['Includes a '+l.delay+' min break.','ഇടവേള ഉൾപ്പെടെ '+wait+' മിനിറ്റ്.','विराम सहित '+wait+' मिनट।']:ahead<=3?[ahead===1?'You’re next. Stay nearby.':'Please return to the waiting area.','കാത്തിരിപ്പ് സ്ഥലത്ത് എത്തുക.','प्रतीक्षा कक्ष में आएँ।']:['Average consultation · '+avg(l)+' min','ശരാശരി '+avg(l)+' മിനിറ്റ്','औसत '+avg(l)+' मिनट']
+ const msg=status==='missed'?['Ask staff to rejoin the queue.','വീണ്ടും ചേരാൻ കൗണ്ടറിൽ അറിയിക്കുക.','दोबारा जुड़ने के लिए काउंटर पर जाएँ।']:status==='done'?['Thank you for visiting.','നന്ദി.','धन्यवाद।']:status==='serving'?['Please proceed to Room '+rooms[r]+'.','റൂം '+rooms[r]+' ലേക്ക് വരൂ.','कमरा '+rooms[r]+' में जाएँ।']:l.delay?['Includes a '+l.delay+' min break.','ഇടവേള ഉൾപ്പെടെ '+wait+' മിനിറ്റ്.','विराम सहित '+wait+' मिनट।']:l.list[0]&&l.elapsed>=avg(l)?['Current visit running long. Your wait is being updated.','പരിശോധന നീളുന്നു. കാത്തിരിപ്പ് സമയം പുതുക്കുന്നു.','परामर्श लंबा चल रहा है। समय अपडेट हो रहा है।']:ahead<=3?[ahead===1?'You’re next. Stay nearby.':'Please return to the waiting area.','കാത്തിരിപ്പ് സ്ഥലത്ത് എത്തുക.','प्रतीक्षा कक्ष में आएँ।']:['Average consultation · '+avg(l)+' min','ശരാശരി '+avg(l)+' മിനിറ്റ്','औसत '+avg(l)+' मिनट']
  return {ml:sequence(l,t,r),title:title[g],msg:msg[g],voice:labels[g][1]+' '+t.split('').join(' ')+'. '+title[g]+'. '+(['waiting','paused'].includes(status)?labels[g][2]+' '+ahead+'. '+wait+' '+unit[g]+'. ':'')+msg[g]}
 }
 function speak(text:string,g:number,ml:string[]=['enabled']){
@@ -107,7 +107,7 @@ function Progress({l,id}:any){
  <div className="track">{items.filter(Boolean).map((x:string,i:number)=><div className={x===l.list[0]?'now':x===id?'you':''} key={x}><b>{x}</b><small>{l.done.includes(x)?'Done':x===l.list[0]?l.halted?'Halted':l.delay?'Paused':'Serving':x===id?'Tracked':'Waiting'}</small></div>)}</div>
  {l.missed.includes(id)&&<p className="tracking">{id} is on the missed list. Staff can restore it.</p>}
  <details><summary><Calculator/> How it’s calculated <ChevronDown/></summary>
- {e.status==='halted'?<p>Estimates resume when the doctor restarts the queue.</p>:e.status==='missed'?<p>There is no estimate until the token rejoins.</p>:e.status==='done'?<p>Completed consultations have no waiting time.</p>:<><p>Count everyone ahead in service order, including the current patient. Subtract time already spent on the current visit, then add the remaining break.</p>
+ {e.status==='halted'?<p>Estimates resume when the doctor restarts the queue.</p>:e.status==='missed'?<p>There is no estimate until the token rejoins.</p>:e.status==='done'?<p>Completed consultations have no waiting time.</p>:<><p>We count the remaining visit, people ahead and any break. If the visit runs long, we use longer recent visits in automatic mode. With no longer example, we extend the estimate in short intervals until the doctor advances.</p>
   {l.session?<p>We allow {m} min per visit from 9 AM or now, whichever is later. Patients with a preferred time or a reported delay can be called once that time arrives. Others can go first. The queue shows the predicted call order.</p>:<h3>{e.ahead} × {m} min − {e.ahead?Math.min(l.elapsed,m):0} min + {l.delay} min = {e.wait} min</h3>}
  <p>{l.automatic?'After the first completed visit, the average uses up to five recent visits, rounded to the nearest minute.':'Staff set the average consultation time.'} Staff update visit progress with the visit timer. Actual visits can take longer.</p></>}
  </details></section>
@@ -131,6 +131,7 @@ function Insights({s}:any){
  <div className="card panel"><h2>Current room demand</h2>{s.lines.map((l:Line,i:number)=><div className="bar" key={i}>Room {rooms[i]}<progress max={Math.max(8,...s.lines.map((x:Line)=>x.list.length))} value={l.list.filter(Boolean).length}/>{l.list.filter(Boolean).length} active</div>)}</div></>
 }
 function App(){
+ const [boardMessage,reportBoard]=useState('')
  const [testTime,setTestTime]=useState("08:00")
  const {testing,switchClock,owned,cancelling,queue:s,change,hub,pendingBook,staff,devices,logout,connection,notice,busy,loaded,clearNotice}=useQueue()
  const [booking,B]=useState(0),[code,C]=useState(''),[slider,setSlider]=useState<number|null>(null)
@@ -207,6 +208,12 @@ function App(){
   if(token==='pending')dialog.current?.close();else if(typeof token==='string')show(token)
  }
  const action=(type:string,val?:any)=>change(type,r,val)
+ useEffect(()=>reportBoard(''),[s.round,testing,staff])
+ async function pressBoard(op:string,label:string){
+  const result=await action('simulate',op)
+  reportBoard(!result?'Input not confirmed. Check room status.':op==='walk'?'Ticket issued · '+result:'Doctor · '+label+' received')
+  if(result&&['miss','next'].includes(op))U('')
+ }
  const show=(x:string)=>{isolate(false);if(x==='switch'||x==='recover')clearNotice();if(x==='book'){B(room);P(0);clearNotice()}if(x!=='reset')sessionStorage.removeItem('cq-one-last');T(x);dialog.current?.showModal()}
  const go=(n:number)=>{clearNotice();location.hash=routes[n];V(n);N('');window.scrollTo(0,0)}
  useEffect(()=>{const h=()=>V(initialRoute());window.addEventListener('hashchange',h);window.speechSynthesis?.getVoices();return()=>window.removeEventListener('hashchange',h)},[])
@@ -291,6 +298,22 @@ function App(){
  <div className="row"><a href="?test=1#patient" target="_blank" rel="noopener">Open test patient view ↗</a>
  <button className="soft" disabled={offline||busy} onClick={()=>switchClock(540)}>Jump to 9 AM</button></div></>}
  </section>
+ {testing&&<section className="card panel board-test">
+ <div className="spread"><h2>Hardware simulator</h2><strong>Test queue only</strong></div>
+ <p>Each press sends a simulated board input. Board priority applies for 12 seconds after each signal. No physical devices are connected here.</p>
+ <div className="sim-grid">
+ <div><h3>ESP32 · Counter</h3>
+ <button className="primary" disabled={locked} onClick={()=>pressBoard('walk','Walk-in')}>Issue walk-in token</button>
+ <p role="status">{boardMessage||'Use a test patient tab for online bookings.'}</p>
+ <a href="?test=1#display" target="_blank" rel="noopener">Open test display ↗</a></div>
+ <div><h3>ESP8266 · Doctor</h3>
+ <div className="sim-screen"><div><small>Current</small><b>{l.halted?'HALT':current||'—'}</b></div><div><small>Next</small><b>{serviceOrder(l,plan)[1]||'—'}</b></div></div>
+ <div className="row">{[['next','Next'],['repeat','Repeat'],['miss','Absent'],['recall','Recall'],l.halted?['unhalt','Resume']:['halt','Halt']].map(([op,label])=>
+ <button key={op} className={op==='next'?'primary':op==='halt'?'soft emergency':'soft'} disabled={locked||l.halted&&op!=='unhalt'||op==='next'&&(beforeClinic||!!l.delay)||['repeat','miss'].includes(op)&&!live||op==='recall'&&!l.missed.length} onClick={()=>pressBoard(op,label)}>{label}</button>)}</div>
+ <p>{beforeClinic?'Jump to 9 AM to enable Next.':!session?.started?'First Next starts the session. Press again to call.':current?'Next ends the current visit and calls the next eligible token.':'Next calls the first eligible token.'}</p></div></div>
+ {current&&!awaiting&&<div className="row sim-time"><span>{l.elapsed} min elapsed · {avg(l)} min average</span>
+ {[1,5,10,15].map(n=><button key={n} className="soft" disabled={!live||locked||!session||session.now+n*minute>=today+1440*minute} onClick={()=>switchClock(n,false,true)}>+{n} min</button>)}</div>}
+ </section>}
  {!testing&&<section className="card panel control-switch"><div className="spread"><h2>{hardware?'Offline protection':offline?'Controls unavailable':doctor?'Doctor board priority':'Staff desk in control'}</h2>
  <button className="soft" disabled={busy||offline||hub.handover} onClick={()=>show('switch')}>{hub.handover?'Takeover requested':hardware?'Resume automatic control':'Prepare for offline use'}</button></div>
  <p>{hardware?'The ESP32 controls Room 04, even without internet. Automatic fallback is paused.':offline?'Waiting for the service.':(doctor?'Desk calls wait 1 second for the doctor board. Emergency halt works immediately from either side.':'Use the desk for calls and emergency halt.')+' '+(counterActive?'The counter button has priority. Both bookings keep their place.':'Issue walk-ins here.')+' After 12 seconds without a signal, the desk skips the delay.'} {offline||!hub.booking?'Online booking paused.':'Online booking open.'}</p>
@@ -307,23 +330,23 @@ function App(){
  <p>Room {rooms[r]} · The first time slot is reserved for walk-ins. Token numbers follow booking order. Changes affect only unbooked slots. Next calls the first eligible patient. Empty slots are skipped.</p></section>}
  <div className="staff-controls"><section className="call-panel">
  <div className="current-row"><div><div className="hero-label"><Radio/>{l.halted?'Emergency halt':l.delay?'On break':l.session&&!l.session.started?'Awaiting doctor':'Now serving'}</div><strong>{l.delay?l.delay+' min':current||(l.session&&!l.session.started?'A'[r]+'000':'Idle')}</strong></div><div className="up-next">Next up<b>{serviceOrder(l)[1]||'—'}</b></div></div>
- <button className="call-button" disabled={l.halted||beforeClinic||!current&&!l.session} onClick={()=>{if(l.delay)action('resume');else{action('next',Number(duration));U('')}}}><BellRing/>{l.halted?'Calls halted':beforeClinic?'Starts at 9:00 AM':l.delay?'Resume queue':!current?l.session&&!l.session.started?'Start consultation':'Call next token':l.list.length===1?awaiting?'End unanswered call':'Finish queue':'Call next token'}</button>
+ <button className="call-button" disabled={l.halted||beforeClinic||!current&&!l.session} onClick={()=>{if(l.delay)action('resume');else{action('next',l.elapsed>30?0:Number(duration));U('')}}}><BellRing/>{l.halted?'Calls halted':beforeClinic?'Starts at 9:00 AM':l.delay?'Resume queue':!current?l.session&&!l.session.started?'Start consultation':'Call next token':l.list.length===1?awaiting?'End unanswered call':'Finish queue':'Call next token'}</button>
  {awaiting&&<div className="row"><button className="soft" onClick={()=>action('arrive',{token:current})}>Check in {current}</button><span>Calling next before check-in marks this token missed.</span></div>}
  <div className="row sub"><button disabled={!live} onClick={()=>{action('miss');U('')}}>Mark absent</button><button disabled={!live} onClick={async()=>{if(await action('repeat'))N('Repeat sent for '+current)}}>Repeat</button><button disabled={!current||l.halted||awaiting} onClick={()=>action('tick')}>+1 min</button></div></section>
  <section className="card duration"><h2><Timer/>Average consultation</h2>
  <div className="stepper"><button aria-label="Decrease average" disabled={l.halted||m<=1} onClick={()=>action('duration',m-1)}><Minus/></button><output>{m} <span>min</span></output><button disabled={l.halted||m>=30} aria-label="Increase average" onClick={()=>action('duration',m+1)}><Plus/></button></div>
- <input type="range" disabled={l.halted} min="1" max="30" aria-label="Average minutes" value={m} onChange={ev=>setSlider(+ev.target.value)} onPointerUp={ev=>{action('duration',+ev.currentTarget.value);setSlider(null)}} onKeyUp={ev=>{if(slider!==null){action('duration',slider);setSlider(null)}}} onBlur={()=>setSlider(null)} style={{backgroundSize:(m-1)*100/29+'% 5px,100% 5px'}}/>
+ <input type="range" disabled={l.halted} min="1" max={Math.max(30,m)} aria-label="Average minutes" value={m} onChange={ev=>setSlider(+ev.target.value)} onPointerUp={ev=>{action('duration',+ev.currentTarget.value);setSlider(null)}} onKeyUp={ev=>{if(slider!==null){action('duration',slider);setSlider(null)}}} onBlur={()=>setSlider(null)} style={{backgroundSize:(m-1)*100/(Math.max(30,m)-1)+'% 5px,100% 5px'}}/>
  <label className="auto"><input type="checkbox" disabled={l.halted} checked={l.automatic} onChange={()=>action('auto')}/>Auto average · last 5 visits</label><p>{l.history.length?l.history.join(' + ')+' min':'No completed visits yet'} · {l.automatic?'Automatic':'Manual'}</p></section></div>
  <section className="card panel"><div className="spread"><h2>{l.halted?'Calls stopped':'Room controls'}</h2>
  <div className="row"><button className="soft" disabled={!l.missed.length||l.halted} onClick={()=>action('recall',l.missed[0])}>Recall {l.missed[0]||'missed'}</button>
  <button className={l.halted?'primary':'soft emergency'} onClick={()=>action(l.halted?'unhalt':'halt')}>{l.halted?'Resume calls':'Emergency halt'}</button></div></div>
  <p>Repeat announces the current token again. Recall moves the oldest missed token to the next position. Press Call next token to call them.</p>
  {note&&<p role="status">{note}</p>}</section>
- <section className="card panel"><div className="spread"><h2>Visit timer</h2><span>{l.elapsed} min elapsed</span></div>
- <div className="row"><label>Visit length <input aria-label="Visit minutes" type="number" min={Math.max(1,l.elapsed)} max={30} placeholder={String(l.elapsed||m)} value={duration} onChange={ev=>U(ev.target.value)} onBlur={()=>duration&&U(String(Math.max(limit(+duration),l.elapsed)))}/> min</label>
+ <section className="card panel"><div className="spread"><h2>Visit timer</h2><span>{l.elapsed} min elapsed</span></div>{current&&!awaiting&&l.elapsed>=avg(l)&&<p role="status">Visit running long · about {remainingVisit(l)} min remaining. Waiting times update until the next call.</p>}
+ <div className="row"><label>Visit length <input aria-label="Visit minutes" type="number" min={Math.max(1,l.elapsed)} max={Math.max(30,l.elapsed)} disabled={l.elapsed>30} placeholder={String(l.elapsed||m)} value={duration} onChange={ev=>U(ev.target.value)} onBlur={()=>duration&&U(String(Math.max(limit(+duration),l.elapsed)))}/> min</label>
  <label>Break <input aria-label="Break minutes" type="number" value={delay||''} min="1" max="30" onChange={ev=>D(+ev.target.value)} onBlur={()=>D(limit(delay))}/> min</label>
  <button className="soft" disabled={!live} onClick={()=>action('pause',delay)}><Pause/>Start break</button></div>
- <p>The visit timer counts whole minutes after the patient is called and checked in, up to 30 minutes. Use +1 min or enter a visit length to simulate a longer visit. Missed calls do not affect the average.</p></section>
+ <p>The visit timer counts whole minutes after the patient is called and checked in, until the visit ends. Use +1 min or enter a visit length to simulate a longer visit. Missed calls do not affect the average.</p></section>
  <section className="card panel"><div className="spread"><h2>Patient preview</h2>{select}</div><p role="status">{!id?'No tokens issued yet.':<>{id} · Room {rooms[room]} · {missing?'Missed':e.status==='halted'?'Calls halted':e.status==='done'?'Visit complete':e.status==='serving'?'Your turn':e.ahead+' ahead · '+e.wait+' min wait'}</>}</p></section>
  <section className="card panel"><h2>Missed tokens ({l.missed.length})</h2><p>Returning patients rejoin behind up to two active patients, including the person being seen.</p>
  {l.missed.map(x=><div className="spread line" key={x}><b>{x}</b><div className="row"><button className="soft" disabled={l.halted} onClick={()=>action('recall',x)}>Recall next</button><button className="soft" disabled={l.halted} onClick={()=>action('return',x)}>Rejoin queue</button>{cancelButton(x)}</div></div>)}</section>

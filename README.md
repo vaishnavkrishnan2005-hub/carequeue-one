@@ -25,3 +25,11 @@ The forecast starts at 9 AM or now, whichever is later. It accounts for the rema
 Use Node 24. Run `npm ci`, `npm test`, then `npm run build`. GitHub Pages serves index.html. The backend uses src/service.ts, src/hub.ts and src/queue.ts. The standalone adapter and schema are in server/. Configure DB, STAFF_HASH and COUNTER_HASH privately. Device keys and Wi-Fi settings must stay out of Git. Staff access is for a simulated classroom prototype only.
 
 The live queue and test queue are separate. The ESP32 talks to the real-time queue only. Prepare for offline use before disconnecting the internet. Without a completed handover, the hub cannot safely issue tokens offline.
+
+## Test without physical boards
+
+Sign in to [Staff](https://vaishnavkrishnan2005-hub.github.io/carequeue-one/#staff), set the test clock to 09:00 and choose **Start new test**. This clears the shared test queue only. Use **Hardware simulator** to issue walk-ins, start the room with Next and press Next again to call the first patient. Open the test patient and test display links on other tabs to watch updates. Repeat, Absent, Recall, Halt and Resume use the same connected hub command handler as the ESP32. Each simulated press renews board priority for 12 test seconds. A test time jump can expire it. Physical boards only use the real queue.
+
+To check overruns, issue five walk-ins and enable Auto average. Call the first patient. Use the time buttons to advance 10 minutes, press Next, then repeat for 15 and 8 minutes. During A004, advance 11 minutes. With an 11-minute average the estimate for A005 is another 4 minutes, based on the earlier 15-minute visit. Once no longer examples remain, the forecast extends in intervals of a quarter of the average rounded up, between 1 and 5 minutes. Manual mode uses these intervals directly. Only completed visits change the automatic average. A delay never calls a token automatically.
+
+This is a software test of the connected protocol. Follow the hardware guide separately to check actual wiring, power, audio, printing, Wi-Fi and offline operation.

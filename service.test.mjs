@@ -683,3 +683,75 @@ test('walk-in share reserves slots, cancellation frees time without recycling ID
  assert.equal(slots(l,0).filter(x=>x.index<=10).length,6)
  assert.equal(l.session.places.A002.at,value)
 })
+
+test('token five receives continuing overrun estimates before token four finishes',async()=>{
+ const {call,tick}=setup(null,openAt+60*min)
+ for(let i=0;i<6;i++)await call('staff','issue')
+ await call('staff','auto')
+ for(let changes=1;changes<=2;changes++)await call('staff','next',{changes})
+ for(const [i,n] of [10,15,8].entries()){
+  tick(n*min)
+  await call('staff','next',{changes:3+i})
+ }
+ let prev=0
+ for(const [elapsed,remaining] of [[5,6],[10,1],[11,4],[14,1],[15,3],[16,2],[18,3],[35,1]]){
+  tick((elapsed-prev)*min);prev=elapsed
+  for(const role of ['staff','']){
+   const l=(await call(role)).queue.lines[0]
+   assert.equal(l.elapsed,elapsed)
+   assert.equal(avg(l),11)
+   assert.deepEqual(estimate(l,'A005'),{status:'waiting',ahead:1,wait:remaining})
+   assert.equal(estimate(l,'A006').wait,remaining+11)
+   assert.equal(expected(l,'A005'),l.session.now+remaining*min)
+  }
+ }
+ const l=(await call('staff','next',{changes:6})).queue.lines[0]
+ assert.deepEqual(l.history,[10,15,8,35])
+ assert.equal(estimate(l,'A005').status,'serving')
+ assert.equal(estimate(l,'A005').wait,0)
+})
+test('staff virtual boards share the rehearsal queue and cannot operate live or as guest',async()=>{
+ const {call,tick}=setup(null,openAt)
+ const op='simulate',test=true
+ await call('staff',op,{value:'walk'},403)
+ await call('',op,{test,value:'walk'},403)
+ await call('counter',op,{test,value:'walk'},403)
+ let res=await call('staff','clock',{test,value:540,restart:true})
+ const run=async(value,id=randomUUID())=>{
+  const {round,epoch,lines}=res.queue
+  res=await call('staff',op,{test,value,id,epoch,round,changes:lines[0].changes})
+  return res.queue.lines[0]
+ }
+ const id=randomUUID()
+ await run('walk',id)
+ assert.equal(res.simulation,'A001')
+ assert.deepEqual((await run('walk',id)).list,['','A001'])
+ await run('walk')
+ assert.equal((await run('next')).list[0],'')
+ assert.equal((await run('next')).list[0],'A001')
+ assert.equal((await run('repeat')).call,2)
+ tick(5200)
+ res=await call('staff','clock',{test,round:res.queue.round,value:15,advance:true})
+ assert.equal(res.queue.lines[0].elapsed,15)
+ assert.ok(estimate((await call('','state',{test})).queue.lines[0],'A002').wait>0)
+ assert.equal((await run('halt')).halted,true)
+ assert.equal((await run('unhalt')).halted,false)
+ assert.deepEqual((await run('miss')).missed,['A001'])
+ assert.equal((await run('recall')).list[1],'A001')
+ assert.equal((await run('next')).list[0],'A001')
+ assert.deepEqual((await call()).queue.lines[0].list,[''])
+})
+test('simulated simultaneous desk and doctor Next only advances once',async()=>{
+ const {call,tick}=setup(null,openAt+60*min)
+ const test=true
+ let s=await call('staff','state',{test})
+ const press=async value=>s=await call('staff','simulate',{test,value,epoch:s.queue.epoch,changes:s.queue.lines[0].changes})
+ await press('walk');await press('walk');await press('next')
+ tick(1100)
+ const desk=await call('staff','next',{test,epoch:s.queue.epoch,changes:s.queue.lines[0].changes})
+ assert.equal(desk.pending,true)
+ tick(400)
+ await press('next')
+ tick(1300)
+ assert.deepEqual((await call('','state',{test})).queue.lines[0].list,['A001','A002'])
+})

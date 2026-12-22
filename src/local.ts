@@ -106,13 +106,13 @@ export function useQueue(){
   window.addEventListener('pointerdown',activity);window.addEventListener('keydown',activity)
   return ()=>{stopped=true;clearTimeout(timer);window.removeEventListener('focus',poll);document.removeEventListener('visibilitychange',poll);window.removeEventListener('pointerdown',activity);window.removeEventListener('keydown',activity)}
  },[])
- async function switchClock(minutes:number|null,restart=false){
+ async function switchClock(minutes:number|null,restart=false,advance=false){
   if(current.current||!key.current)return
   current.current=true;setBusy(true);say('')
   const sid=session.current
   try{
    const test=minutes!==null
-   const out=await send({op:test?'clock':'state',test,value:minutes,restart,round:ref.current.round,key:key.current})
+   const out=await send({op:test?'clock':'state',test,value:minutes,restart,advance,round:ref.current.round,key:key.current})
    if(sid!==session.current||!out.staff)return
    // Ignore poll responses from the previous queue, including higher revisions.
    session.current++
@@ -181,7 +181,7 @@ export function useQueue(){
     out={...full,ticket:out.ticket}
    }
    accept(out,n,out.ticket)
-   return out.ticket||true
+   return out.simulation||out.ticket||true
   }catch(e:any){if(ticket&&e.code===409)save(requestKey+'.'+op,null);if(sid===session.current)failure(e)}
   finally{current.current=false;setBusy(false)}
  }
