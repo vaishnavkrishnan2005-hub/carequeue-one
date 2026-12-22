@@ -8,7 +8,7 @@ export type Doc={
  schema?:number,
  deskCommands?:Record<number,{key:string,op:string,value:any,epoch:number,changes:number,due:number}>,
  physical?:Record<number,{op:string,time:number}>,
- auto?:{uid:string,seen:number,doctors:number[],backup:boolean,results:Record<string,string>},
+ auto?:{virtual?:boolean,uid:string,seen:number,doctors:number[],backup:boolean,results:Record<string,string>},
  withdraw?:{room:number,order:number,token:string}[],q:State,pending:Pending[],tickets:Record<string,string>,ops:Record<string,number>,
  devices:Record<string,Device>,burst:number[],hub?:Hub,serial?:number
 }
@@ -39,6 +39,7 @@ export function changeMode(d:Doc,value:string,r:number,now:number){
   d.hub.drain=true
   return
  }else if(value==='hardware'){
+  if(d.auto?.virtual&&now-d.auto.seen<ttl)throw Error('Disconnect the virtual boards before preparing physical hardware for offline use.')
   if(d.q.lines.some(l=>l.session&&l.list.some(t=>t&&(!l.session!.places[t]?.arrived||l.session!.places[t]?.fixed))))throw Error('Confirm arrivals and finish preferred-time visits before local-only operation.')
   if(Object.keys(d.deskCommands||{}).length)throw Error('Wait for the pending desk command.')
   if(d.pending.length)throw Error('Finish pending bookings and retry.')
@@ -145,7 +146,7 @@ function automatic(d:Doc,b:any,now:number,mark:()=>void){
  }
  return results
 }
-export function sync(d:Doc,b:any,now:number,mark:()=>void){
+export function sync(d:Doc,b:any,now:number,mark:()=>void,virtual=false){
  if(typeof b.uid!=='string'||!/^[a-f0-9]{16,32}$/.test(b.uid)||!Number.isInteger(b.epoch)||
    !Number.isSafeInteger(b.base)||b.base<0||!Array.isArray(b.events)||b.events.length>12||
    !Number.isInteger(b.left)||b.left<b.events.length||b.left>journalLimit||typeof b.backup!=='boolean')
@@ -161,9 +162,13 @@ export function sync(d:Doc,b:any,now:number,mark:()=>void){
  }
  const snapshot=()=>({manualCallV1:true,mode:d.q.mode,epoch:d.q.epoch,round:d.q.round,rooms:image(d.q),ack:0})
  if(d.q.mode==='desk'){
+  if(b.autoV1===true&&!virtual&&d.auto?.virtual&&b.left===0){
+   delete d.auto;delete d.devices.counter0;delete d.devices.doctor0;delete d.deskCommands;mark()
+  }
   if(b.left)throw Error('Unsynced events after forced takeover. Keep this unit isolated.')
   if(b.autoV1===true){
    const results=automatic(d,b,now,mark)
+   if(virtual)d.auto!.virtual=true
    heartbeat();return {...snapshot(),autoV1:true,results}
   }
   heartbeat();return snapshot()

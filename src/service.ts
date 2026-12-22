@@ -62,19 +62,30 @@ export function apply(d:Doc,b:any,role:Role,now:number,mark:()=>void){
  if(!Number.isInteger(r)||r!==0)return err('Choose a room.',400)
  const q=d.q,l=q.lines[r]
  const key=role+'-'+id
- // Simulated inputs go through the same hub handshake and command
- // validation as physical switches, but can only address the rehearsal row.
+ // Virtual boards cannot acquire the offline journal or impersonate a real
+ // board. A physical master can immediately take precedence on reconnect.
  let simulation:string|undefined
  if(op==='simulate'){
-  if(!staff||b.test!==true)return err('Staff test access required.',403)
-  if(!['walk',...doctorKeys].includes(value)||typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))return err('Invalid simulator input.',400)
-  if(b.round!==q.round||b.epoch!==q.epoch||q.mode!=='desk')return err('Refresh the test queue.')
-  const packet={uid:'0000000000000001',epoch:q.epoch,base:0,left:0,events:[],autoV1:true,doctors:1,backup:false}
-  const handshake=sync(d,{...packet,commands:[]},now,mark)
-  const ref=id.replaceAll('-','').slice(0,24)
-  const ack=sync(d,{...packet,epoch:handshake.epoch,commands:[[0,value,b.changes,ref]]},now,mark) as any
-  simulation=ack.results[ref]
-  if(simulation==='expired'||simulation==='rejected')return err('Input rejected. Check the test clock and room status.')
+  if(!staff||b.test===true)return err('Simulator requires staff access on the real queue.',403)
+  if(!['connect','heartbeat','disconnect','walk',...doctorKeys].includes(value)||typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))return err('Invalid simulator input.',400)
+  if(b.round!==q.round||b.epoch!==q.epoch||q.mode!=='desk')return err('Refresh the live queue. Offline hardware mode is unavailable to the simulator.')
+  const virtual=d.auto?.virtual===true, connected=!!d.auto&&now-d.auto.seen<12000
+  if(connected&&!virtual)return err('Physical master connected. Virtual boards are locked.')
+  if(value==='disconnect'){
+   if(virtual){delete d.auto;delete d.devices.counter0;delete d.devices.doctor0;q.epoch++;q.version++;mark()}
+   simulation='disconnected'
+  }else{
+   if(value!=='connect'&&(!virtual||!connected))return err('Virtual boards disconnected. Connect again.')
+   const packet={uid:'0000000000000001',epoch:q.epoch,base:0,left:0,events:[],autoV1:true,doctors:1,backup:false}
+   const handshake=sync(d,{...packet,commands:[]},now,mark,true)
+   if(value==='connect'||value==='heartbeat')simulation='connected'
+   else{
+    const ref=id.replaceAll('-','').slice(0,24)
+    const ack=sync(d,{...packet,epoch:handshake.epoch,commands:[[0,value,b.changes,ref]]},now,mark,true) as any
+    simulation=ack.results[ref]
+    if(simulation==='expired'||simulation==='rejected')return err('Input rejected. Check the current room status and clinic hours.')
+   }
+  }
  }
  if(op==='sync'){
   if(role!=='counter')return err('Master access required.',403)
@@ -219,7 +230,7 @@ export function apply(d:Doc,b:any,role:Role,now:number,mark:()=>void){
  // placing a new booking. No sequential token lookup can claim a receipt.
  const ref=role==='guest'&&validKey(b.lookup)&&b.lookupRound===state.round?'guest-'+b.lookup:''
  const receipt=ref?(d.tickets[ref]||(d.pending.some(p=>p.key===ref)?'pending':'missing')):undefined
- return reply({simulation,control:staff?control(d,now):undefined,cancelling:d.withdraw?.map(w=>w.token)||[],queue,ticket,staff,devices,receipt,link:link(d,now),booking:canBook(d,now)&&(!state.lines[0].session||openForBooking(now)&&state.lines[0].session.day===midnight(now)),handover:!!d.hub?.drain})
+ return reply({simulation,virtualBoard:staff?!!d.auto?.virtual&&now-d.auto.seen<12000:undefined,physicalBoard:staff?!!d.auto&&!d.auto.virtual&&now-d.auto.seen<12000||d.q.mode==='hardware':undefined,control:staff?control(d,now):undefined,cancelling:d.withdraw?.map(w=>w.token)||[],queue,ticket,staff,devices,receipt,link:link(d,now),booking:canBook(d,now)&&(!state.lines[0].session||openForBooking(now)&&state.lines[0].session.day===midnight(now)),handover:!!d.hub?.drain})
 }
 export async function handle(req:Request,env:any,clock=Date.now){
  if(req.method==='OPTIONS')return new Response(null,{status:204,headers:{...headers,'Access-Control-Allow-Methods':'POST, GET, OPTIONS','Access-Control-Allow-Headers':'Content-Type'}})

@@ -131,7 +131,6 @@ function Insights({s}:any){
  <div className="card panel"><h2>Current room demand</h2>{s.lines.map((l:Line,i:number)=><div className="bar" key={i}>Room {rooms[i]}<progress max={Math.max(8,...s.lines.map((x:Line)=>x.list.length))} value={l.list.filter(Boolean).length}/>{l.list.filter(Boolean).length} active</div>)}</div></>
 }
 function App(){
- const [boardMessage,reportBoard]=useState('')
  const [testTime,setTestTime]=useState("08:00")
  const {testing,switchClock,owned,cancelling,queue:s,change,hub,pendingBook,staff,devices,logout,connection,notice,busy,loaded,clearNotice}=useQueue()
  const [booking,B]=useState(0),[code,C]=useState(''),[slider,setSlider]=useState<number|null>(null)
@@ -208,12 +207,6 @@ function App(){
   if(token==='pending')dialog.current?.close();else if(typeof token==='string')show(token)
  }
  const action=(type:string,val?:any)=>change(type,r,val)
- useEffect(()=>reportBoard(''),[s.round,testing,staff])
- async function pressBoard(op:string,label:string){
-  const result=await action('simulate',op)
-  reportBoard(!result?'Input not confirmed. Check room status.':op==='walk'?'Ticket issued · '+result:'Doctor · '+label+' received')
-  if(result&&['miss','next'].includes(op))U('')
- }
  const show=(x:string)=>{isolate(false);if(x==='switch'||x==='recover')clearNotice();if(x==='book'){B(room);P(0);clearNotice()}if(x!=='reset')sessionStorage.removeItem('cq-one-last');T(x);dialog.current?.showModal()}
  const go=(n:number)=>{clearNotice();location.hash=routes[n];V(n);N('');window.scrollTo(0,0)}
  useEffect(()=>{const h=()=>V(initialRoute());window.addEventListener('hashchange',h);window.speechSynthesis?.getVoices();return()=>window.removeEventListener('hashchange',h)},[])
@@ -298,30 +291,14 @@ function App(){
  <div className="row"><a href="?test=1#patient" target="_blank" rel="noopener">Open test patient view ↗</a>
  <button className="soft" disabled={offline||busy} onClick={()=>switchClock(540)}>Jump to 9 AM</button></div></>}
  </section>
- {testing&&<section className="card panel board-test">
- <div className="spread"><h2>Hardware simulator</h2><strong>Test queue only</strong></div>
- <p>Each press sends a simulated board input. Board priority applies for 12 seconds after each signal. No physical devices are connected here.</p>
- <div className="sim-grid">
- <div><h3>ESP32 · Counter</h3>
- <button className="primary" disabled={locked} onClick={()=>pressBoard('walk','Walk-in')}>Issue walk-in token</button>
- <p role="status">{boardMessage||'Use a test patient tab for online bookings.'}</p>
- <a href="?test=1#display" target="_blank" rel="noopener">Open test display ↗</a></div>
- <div><h3>ESP8266 · Doctor</h3>
- <div className="sim-screen"><div><small>Current</small><b>{l.halted?'HALT':current||'—'}</b></div><div><small>Next</small><b>{serviceOrder(l,plan)[1]||'—'}</b></div></div>
- <div className="row">{[['next','Next'],['repeat','Repeat'],['miss','Absent'],['recall','Recall'],l.halted?['unhalt','Resume']:['halt','Halt']].map(([op,label])=>
- <button key={op} className={op==='next'?'primary':op==='halt'?'soft emergency':'soft'} disabled={locked||l.halted&&op!=='unhalt'||op==='next'&&(beforeClinic||!!l.delay)||['repeat','miss'].includes(op)&&!live||op==='recall'&&!l.missed.length} onClick={()=>pressBoard(op,label)}>{label}</button>)}</div>
- <p>{beforeClinic?'Jump to 9 AM to enable Next.':!session?.started?'First Next starts the session. Press again to call.':current?'Next ends the current visit and calls the next eligible token.':'Next calls the first eligible token.'}</p></div></div>
- {current&&!awaiting&&<div className="row sim-time"><span>{l.elapsed} min elapsed · {avg(l)} min average</span>
- {[1,5,10,15].map(n=><button key={n} className="soft" disabled={!live||locked||!session||session.now+n*minute>=today+1440*minute} onClick={()=>switchClock(n,false,true)}>+{n} min</button>)}</div>}
- </section>}
- {!testing&&<section className="card panel control-switch"><div className="spread"><h2>{hardware?'Offline protection':offline?'Controls unavailable':doctor?'Doctor board priority':'Staff desk in control'}</h2>
+ {!testing&&<section className="card panel control-switch"><div className="spread"><h2>{hardware?'Offline protection':offline?'Controls unavailable':doctor?(hub.virtualBoard?'Virtual doctor board priority':'Doctor board priority'):'Staff desk in control'}</h2>
  <button className="soft" disabled={busy||offline||hub.handover} onClick={()=>show('switch')}>{hub.handover?'Takeover requested':hardware?'Resume automatic control':'Prepare for offline use'}</button></div>
  <p>{hardware?'The ESP32 controls Room 04, even without internet. Automatic fallback is paused.':offline?'Waiting for the service.':(doctor?'Desk calls wait 1 second for the doctor board. Emergency halt works immediately from either side.':'Use the desk for calls and emergency halt.')+' '+(counterActive?'The counter button has priority. Both bookings keep their place.':'Issue walk-ins here.')+' After 12 seconds without a signal, the desk skips the delay.'} {offline||!hub.booking?'Online booking paused.':'Online booking open.'}</p>
  <div className="device-status" role="status"><span className={!stale?'on':'warn'}>{hubLabel}</span>
  {hardware&&hub.link==='offline'&&<span className="warn">Local operation unconfirmed</span>}</div>
  {hardware&&!offline&&hub.link==='offline'&&<details className="recovery"><summary>ESP32 has failed?</summary><p>If only the internet failed, leave hardware running and wait for the connection to return. For a failed controller, disconnect its main and backup power first.</p><button className="soft emergency" onClick={()=>show('recover')}>Recover at desk</button></details>}
  <div className="device-status">
- {['doctor','counter'].map((name,i)=>{const d=offline||hub.link==='offline'?null:devices[name+r];return <span key={i} className={d?.online?'on':''}>{i?'ESP32 hub':'Doctor'} · {d?.online?(i&&d.backup?'Backup power · print off':'Connected'):'No signal'}</span>})}
+ {['doctor','counter'].map((name,i)=>{const d=offline||hub.link==='offline'?null:devices[name+r];return <span key={i} className={d?.online?'on':''}>{hub.virtualBoard?'Virtual ':''}{i?'ESP32 hub':'Doctor'} · {d?.online?(i&&d.backup?'Backup power · print off':'Connected'):'No signal'}</span>})}
  <span>Room {rooms[r]}</span></div></section>}
  {busy&&!offline&&!hardware&&!l.halted&&<button className="soft emergency" onClick={()=>action('halt')}>Emergency halt · Room {rooms[r]}</button>}
  <fieldset disabled={locked} className="desk">

@@ -710,18 +710,21 @@ test('token five receives continuing overrun estimates before token four finishe
  assert.equal(estimate(l,'A005').status,'serving')
  assert.equal(estimate(l,'A005').wait,0)
 })
-test('staff virtual boards share the rehearsal queue and cannot operate live or as guest',async()=>{
- const {call,tick}=setup(null,openAt)
- const op='simulate',test=true
- await call('staff',op,{value:'walk'},403)
- await call('',op,{test,value:'walk'},403)
- await call('counter',op,{test,value:'walk'},403)
- let res=await call('staff','clock',{test,value:540,restart:true})
+
+test('separate virtual boards use live queue, not rehearsal; explicit first call',async()=>{
+ const {call,tick}=setup(null,openAt+60*min)
+ const op='simulate'
+ await call('staff',op,{test:true,value:'connect'},403)
+ await call('',op,{value:'connect'},403)
+ await call('counter',op,{value:'connect'},403)
+ let res=await call('staff')
  const run=async(value,id=randomUUID())=>{
   const {round,epoch,lines}=res.queue
-  res=await call('staff',op,{test,value,id,epoch,round,changes:lines[0].changes})
+  res=await call('staff',op,{value,id,epoch,round,changes:lines[0].changes})
   return res.queue.lines[0]
  }
+ await run('connect')
+ assert.equal(res.virtualBoard,true)
  const id=randomUUID()
  await run('walk',id)
  assert.equal(res.simulation,'A001')
@@ -730,28 +733,34 @@ test('staff virtual boards share the rehearsal queue and cannot operate live or 
  assert.equal((await run('next')).list[0],'')
  assert.equal((await run('next')).list[0],'A001')
  assert.equal((await run('repeat')).call,2)
- tick(5200)
- res=await call('staff','clock',{test,round:res.queue.round,value:15,advance:true})
- assert.equal(res.queue.lines[0].elapsed,15)
- assert.ok(estimate((await call('','state',{test})).queue.lines[0],'A002').wait>0)
+ assert.ok(estimate((await call()).queue.lines[0],'A002').wait>0)
  assert.equal((await run('halt')).halted,true)
  assert.equal((await run('unhalt')).halted,false)
  assert.deepEqual((await run('miss')).missed,['A001'])
  assert.equal((await run('recall')).list[1],'A001')
  assert.equal((await run('next')).list[0],'A001')
- assert.deepEqual((await call()).queue.lines[0].list,[''])
+ await run('disconnect')
+ assert.equal(res.virtualBoard,false)
+ assert.deepEqual((await call('','state',{test:true})).queue.lines[0].list,[''])
 })
-test('simulated simultaneous desk and doctor Next only advances once',async()=>{
+test('simultaneous desk and virtual doctor Next advances only once; physical master preempts',async()=>{
  const {call,tick}=setup(null,openAt+60*min)
- const test=true
- let s=await call('staff','state',{test})
- const press=async value=>s=await call('staff','simulate',{test,value,epoch:s.queue.epoch,changes:s.queue.lines[0].changes})
- await press('walk');await press('walk');await press('next')
+ let s=await call('staff')
+ const press=async value=>s=await call('staff','simulate',{value,epoch:s.queue.epoch,round:s.queue.round,changes:s.queue.lines[0].changes})
+ await press('connect');await press('walk');await press('walk');await press('next')
  tick(1100)
- const desk=await call('staff','next',{test,epoch:s.queue.epoch,changes:s.queue.lines[0].changes})
+ const desk=await call('staff','next',{epoch:s.queue.epoch,changes:s.queue.lines[0].changes})
  assert.equal(desk.pending,true)
  tick(400)
  await press('next')
  tick(1300)
- assert.deepEqual((await call('','state',{test})).queue.lines[0].list,['A001','A002'])
+ assert.deepEqual((await call()).queue.lines[0].list,['A001','A002'])
+ const packet={uid:'ab0123456789abcd',epoch:s.queue.epoch,base:0,left:0,events:[],doctors:1,backup:false,autoV1:true,commands:[]}
+ const board=await call('counter','sync',packet)
+ s=await call('staff')
+ assert.equal(s.virtualBoard,false)
+ assert.equal(s.physicalBoard,true)
+ await call('staff','simulate',{value:'connect',epoch:s.queue.epoch,round:s.queue.round},409)
+ const ack=await call('counter','sync',{...packet,epoch:board.epoch,commands:[[0,'next',board.rooms[0].changes,'a'.repeat(24)]]})
+ assert.equal(ack.rooms[0].list[0],'A002')
 })
