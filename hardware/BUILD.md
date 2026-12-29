@@ -18,7 +18,7 @@
 | CareQueueUnits/Config.example.h | Template only. Use setup.html for real settings. |
 | CareQueueUnits/Master.h | ESP32 local network, sync endpoint and saved queue |
 | CareQueueUnits/QueueCore.h | Local queue and offline journal |
-| CareQueueUnits/DisplayCounter.h | MAX7219, DFPlayer, power status, counter and printer |
+| CareQueueUnits/DisplayCounter.h | MAX7219, DFPlayer, power status and digital counter |
 | CareQueueUnits/Doctor.h | OLED and five buttons |
 | CareQueueUnits/DoctorLink.h and Pairing.h | Paired ESP8266 to ESP32 communication |
 | CareQueue-Voice.zip | Copy the MP3 folder to the DFPlayer card. Track positions are fixed. Only A and Room 04 calls are used. |
