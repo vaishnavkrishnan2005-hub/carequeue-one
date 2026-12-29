@@ -1,9 +1,9 @@
 #pragma once
 #include <HardwareSerial.h>
-// One classic ESP32 DevKit drives two physical modules. Both UARTs are TX-only.
+// One classic ESP32 DevKit drives the display, audio and digital counter.
 const byte DIN_PIN=23, CLOCK_PIN=18, CS_PIN=19, MP3_TX=17, MP3_BUSY=32;
-const byte TICKET_TX=25, WALK_IN=26, POWER_OK=27, READY_LED=33;
-HardwareSerial player(1),printer(2);
+const byte WALK_IN=26, POWER_OK=27, READY_LED=33;
+HardwareSerial player(1);
 bool onBackup(){return digitalRead(POWER_OK)!=LOW;}
 const byte ticketButtons[]={WALK_IN};
 // Each 5 x 7 glyph occupies one 8 x 8 MAX7219 tile.
@@ -93,17 +93,6 @@ void speakerTask(void*){
     if(!ok)mp3Command(0x16,0);
   }
 }
-void printTicket(int room,const String &id){
-  if(id.length()!=4||onBackup())return;
-  const byte init[]={27,64,27,97,1};
-  const byte big[]={29,33,17},normal[]={29,33,0};
-  printer.write(init,sizeof(init));
-  printer.println("CareQueue One - SRP DEMO");
-  printer.printf("Room 0%d\n\n",4+room);
-  printer.write(big,sizeof(big));printer.println(id);printer.write(normal,sizeof(normal));
-  printer.println("\nWalk-in token\nCheck the waiting display\n\n\n");
-  printer.flush();
-}
 void setupDisplay(){
   pinMode(READY_LED,OUTPUT);digitalWrite(READY_LED,LOW);
   pinMode(POWER_OK,INPUT_PULLUP);pinMode(MP3_BUSY,INPUT_PULLUP);
@@ -112,9 +101,8 @@ void setupDisplay(){
   digitalWrite(CS_PIN,HIGH);
   allTiles(15,0);allTiles(9,0);allTiles(11,7);allTiles(10,1);allTiles(12,1);
   showToken("----");
-  // Explicit unused RX pins leave both TX paths independent.
+  // GPIO16 is the unused UART1 RX pin; GPIO25 and GPIO34 are free.
   player.begin(9600,SERIAL_8N1,16,MP3_TX);
-  printer.begin(CQ_PRINTER_BAUD,SERIAL_8N1,34,TICKET_TX);
   calls=xQueueCreate(12,sizeof(CallAudio));
   if(calls)xTaskCreate(speakerTask,"voice",4096,nullptr,1,nullptr);
 }
