@@ -19,8 +19,13 @@ struct Reply {int status; String body;};
 bool inFlight=false;
 bool live(){return connected&&millis()-lastCloud<12000;}
 // In automatic operation only server-confirmed snapshots affect the OLED,
- // announcements and printer. Each slot keeps its ID across HTTP retries.
+ // announcements and digital walk-in confirmation. Each slot keeps its ID across HTTP retries.
 bool automatic=false;
+String lastWalkIn;
+void confirmWalkIn(int room,const String &token){
+  lastWalkIn=token;
+  Serial.printf("Walk-in %s, room 0%d\n",token.c_str(),4+room);
+}
 struct Input {String id; cq::Op op; int rev; uint32_t started;};
 Input inputs[2];
 bool working(){return verified&&!fault&&(automatic?(live()&&millis()-lastSend<6000):data.allowed());}
@@ -63,8 +68,7 @@ bool record(int r,cq::Op op,uint32_t order=0){
   if(signal)signalRoom(r);
   if(op==cq::Walk){
     String t=textOf(data.log[data.count-1].token);
-    Serial.printf("Walk-in %s, room 0%d\n",t.c_str(),4+r);
-    if(!onBackup())printTicket(r,t);
+    confirmWalkIn(r,t);
   }
   return true;
 }
@@ -112,7 +116,7 @@ bool readImage(JsonDocument &d){
     if(!automatic){x.id="";continue;}
     const char *result=d["results"][x.id]|"";
     if(!*result)continue;
-    if(x.op==cq::Walk&&cq::parse(result)&&!onBackup())printTicket(0,String(result));
+    if(x.op==cq::Walk&&cq::parse(result))confirmWalkIn(0,String(result));
     if(!strcmp(result,"expired")||!strcmp(result,"rejected"))Serial.println("Check queue before retrying");
     x.id="";
   }
@@ -243,7 +247,10 @@ void monitor(){
   String html=F("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><meta http-equiv=refresh content=3><title>CareQueue local</title><style>body{font:18px system-ui;color:#15364a;background:#f2f8f7;margin:6% auto;width:min(90%,520px)}section{padding:18px;margin:12px 0;background:white;border-radius:16px}strong{color:#007e73;font-size:1.6em}small{display:block;margin-top:8px}</style><h2>CareQueue One · Local monitor</h2>");
   html+=working()?(live()?"Cloud connected":"Offline · Local operation active"):"Hardware controls locked";
   html+="<small>Pending sync · "+String(data.count)+"/128";
-  html+=onBackup()?" · Backup power · Printer off</small>":" · Main power</small>";
+  html+=onBackup()?" · Backup power</small>":" · Main power</small>";
+  html+="<section>Last confirmed counter token &nbsp; <strong>";
+  html+=lastWalkIn.length()?lastWalkIn:String("----");
+  html+="</strong></section>";
   for(int i=0;i<1;i++){
     const auto &l=data.rooms[i];
     html+="<section>Room 0"+String(4+i)+" &nbsp; <strong>";
