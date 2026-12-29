@@ -8,7 +8,7 @@ The ESP32 creates a local Wi-Fi network. The ESP8266 talks to it using its own r
 | --- | --- | --- |
 | Doctor | ESP8266 D1 mini, 0.96-inch SSD1306 OLED and five momentary switches | Current, next, missed and controller status. Physical queue controls. |
 | Waiting room | Classic ESP32 DevKit, four MAX7219 8×8 tiles, DFPlayer Mini, microSD and speaker | Four-character token and announcements in English, Malayalam and Hindi. |
-| Counter | Same ESP32, one walk-in button, availability LED, power status contact, QR204 58 mm serial thermal printer | Use GPIO26. The printer receives the confirmed number and room. |
+| Counter | Same ESP32, one walk-in button, availability LED, power status contact | Use GPIO26. Confirmed walk-in tokens appear on the local monitor and in the queue; no printer is used. |
 
 The [web kiosk](https://vaishnavkrishnan2005-hub.github.io/carequeue-one/#kiosk) is a simulation of an optional patient lookup station. The older [USB keypad and OLED sketch](CareQueue/CareQueue.ino) still works for that station. See [KIOSK.md](KIOSK.md). You do not need to build a fourth module for the three-module presentation.
 
@@ -22,7 +22,7 @@ The [web kiosk](https://vaishnavkrishnan2005-hub.github.io/carequeue-one/#kiosk)
 
 ## Wiring for this prototype
 
-These are example GPIO numbers for the stated boards. Match your exact modules, pin markings, supply ratings and serial interfaces before wiring. Disconnect power first. Use compatible logic levels, a common signal ground where appropriate and independent regulated supplies sized for the printer and display. Keep printer current away from the development board and USB power.
+These are example GPIO numbers for the stated boards. Match your exact modules, pin markings, supply ratings and serial interfaces before wiring. Disconnect power first. Use compatible logic levels, a common signal ground where appropriate and regulated supplies sized for the display and audio module.
 
 ### Doctor unit
 
@@ -44,19 +44,19 @@ The OLED shows **LOCKED** while controls are unavailable. Emergency halt pauses 
 | 23, 18, 19 | MAX7219 DIN, CLK, CS through a suitable 3.3 V to 5 V logic buffer. Daisy chain four tiles. Use CQ_FLIP_MATRIX and CQ_ROTATE_MATRIX to match orientation. |
 | 17 | UART1 TX to DFPlayer RX through a 1 kΩ series resistor. Use the module's SPK1 and SPK2 speaker outputs. |
 | 32 | DFPlayer BUSY, low while playing. Ensure a 3.3 V compatible signal. |
-| 25 | UART2 TX to compatible QR204 serial RX. Match CQ_PRINTER_BAUD to the printer test page. Check TTL versus RS-232 before connecting and use the matching interface. |
 | 26 | One walk-in button to ground for Room 04. |
-| 27 | Isolated dry contact to ground **only when primary power is available**. Open means backup. A disconnected input safely inhibits printing. |
+| 27 | Isolated dry contact to ground **only when primary power is available**. Open means backup. A disconnected input safely inhibits counter walk-ins. |
 | 33 | Counter enabled LED through a series resistor to ground |
-| 16, 34 | Reserved serial receive pins, leave free on the classic ESP32 DevKit |
+| 16 | Reserved unused DFPlayer serial receive pin, leave free |
+| 25, 34 | Unused; leave disconnected |
 
-For a bench demonstration use a switch from GPIO27 to ground to simulate normal and backup power. Never connect mains or a battery rail to a GPIO. On backup the counter blocks walk-in issuance and printing. The display and voice continue on their own supported supply. To issue a digital walk-in without printing, complete a normal handover to the desk with internet available. Add a suitable hardware power cut-off for the printer if it must lose power automatically. Firmware cannot interrupt a slip already buffered inside the printer.
+For a bench demonstration use a switch from GPIO27 to ground to simulate normal and backup power. Never connect mains or a battery rail to a GPIO. On backup the counter blocks physical walk-in issuance, as before. The display and voice continue on their own supported supply. To issue a walk-in from the staff desk, complete a normal handover with internet available.
 
-The QR204 prints a plain text token and room using ESC/POS. The web slip includes a scannable QR code. This is a transmit-only printer connection. If paper runs out or power changes after a booking, check **Service order** for the confirmed number and reprint its web slip instead of issuing a second token.
+The counter is digital-only. Connect a phone to the ESP32 access point and open http://192.168.4.1/ to see the last confirmed counter token. It is also logged in Serial Monitor and appears in the web Service order once synchronized. The local last-token field resets on restart; the queue journal is unchanged. The web slip remains available digitally. Check the confirmed number before issuing another token.
 
 ## Operation during an outage
 
-- **Automatic control (default)** gives a connected doctor board priority for Next, Repeat, Absent, Recall and Resume in its own room. Both interfaces remain usable. The service holds a desk command for one second. A physical command in that window supersedes it. Emergency halt has no intentional delay. The physical counter gets priority over web bookings and desk walk-ins. Distinct booking requests receive distinct tokens. Online booking remains open. The master sends requests to the shared service and prints only after confirmation. Check the queue before retrying an unconfirmed action. Do not rely on this prototype as a safety interlock.
+- **Automatic control (default)** gives a connected doctor board priority for Next, Repeat, Absent, Recall and Resume in its own room. Both interfaces remain usable. The service holds a desk command for one second. A physical command in that window supersedes it. Emergency halt has no intentional delay. The physical counter gets priority over web bookings and desk walk-ins. Distinct booking requests receive distinct tokens. Online booking remains open. The master sends requests to the shared service and shows the counter token only after confirmation. Check the queue before retrying an unconfirmed action. Do not rely on this prototype as a safety interlock.
 - **Automatic fallback** removes the one-second wait for matching desk buttons 12 seconds after the last reported signal. Allow about two extra seconds for local polling and a further browser refresh. The desk needs a working internet connection. A board reporting normally with a broken button is indistinguishable from a working board. Disconnect that board for the fallback test. Reconnection restores priority automatically.
 - **Planned outage** requires selecting Prepare for offline use while online. Wait for a live sync. Without this step, disconnected boards cannot advance independently. This avoids two separate queues. The following rules apply during offline protection.
 - **Offline protection** makes one ESP32 the only token allocator. The doctor panel polls Room 04 locally. The MAX7219 shows only the current A-series token. A phone on the ESP32 network can open http://192.168.4.1/ for the actual local status, power source, current and next tokens, waiting and missed counts and pending changes.
@@ -69,7 +69,7 @@ The QR204 prints a plain text token and room using ESC/POS. The web slip include
 
 Select **Resume automatic control**. If a master claimed the queue, the desk waits for outstanding bookings and local actions to sync. The ESP32 saves a locked state and acknowledges release. Only then can the desk issue or advance tokens. If no master ever joined, the desk can return immediately.
 
-**Last resort for a failed controller only.** If the ESP32 is unreachable and cannot reconnect, physically disconnect both its main and backup supplies. Confirm it is off. In Staff expand **ESP32 has failed?** and follow recovery. The site cannot verify physical isolation. This abandons unsynced changes and skips up to 128 unused numbers, capped at 999. Check printed slips, missed calls, pending online requests and the current consultation manually. Keep the old master isolated. An unreconciled journal stays locked. Reconcile the records before re-provisioning a failed board or resetting the demo. Never force recovery for a temporary internet outage.
+**Last resort for a failed controller only.** If the ESP32 is unreachable and cannot reconnect, physically disconnect both its main and backup supplies. Confirm it is off. In Staff expand **ESP32 has failed?** and follow recovery. The site cannot verify physical isolation. This abandons unsynced changes and skips up to 128 unused numbers, capped at 999. Check digital token records, missed calls, pending online requests and the current consultation manually. Keep the old master isolated. An unreconciled journal stays locked. Reconcile the records before re-provisioning a failed board or resetting the demo. Never force recovery for a temporary internet outage.
 
 ## Bench checklist
 
@@ -80,9 +80,9 @@ Use simulated tokens only. Select Start new day when nobody else is using the sh
 1. Confirm Room 04 is empty. Connect the master and Room 04 doctor unit. Issue A001 as a walk-in, book A002 online and confirm arrival. Check that the OLED shows Now ---- and Next A001. At or after 9 AM IST, press Next once to start the room. A001 stays under Next without an announcement. Press Next again to call A001. Confirm a one-second wait for desk commands in Room 04. Press Next at the desk and immediately on the board. Check for only one advance. Repeat that setup with a new day before step 2.
 2. Press Repeat in 04. A001 should be called again. Press Absent, then Recall. A002 should stay current with A001 next. Press Next and verify A001 comes back.
 3. Press Halt, verify StoP on the matrix and check the patient estimate is suspended. Release, then hold Halt for about two seconds to resume.
-4. Close the GPIO27 bench contact. With the counter enabled, confirm an online booking for 04 and press its walk-in button within one second. If the walk-in reaches the service before the online order matures it receives the lower number. Check the slip and the web service order. Open the contact and verify that the button issues no token and prints nothing.
+4. Close the GPIO27 bench contact. With the counter enabled, confirm an online booking for 04 and press its walk-in button within one second. If the walk-in reaches the service before the online order matures it receives the lower number. Check the last confirmed counter token on the local monitor and the web service order. Open the contact and verify that the button issues no token.
 5. Choose Prepare for offline use and confirm. Wait for sync. Close the contact again. Keep the ESP32 powered, disconnect just its internet uplink and leave a phone joined to the ESP32. Watch for LOCAL on the OLED. Try Next and a walk-in. Verify the phone shows the changes and a rising pending count. On a separate internet connection check that the website pauses booking and warns about the last known queue.
-6. Restore internet. Wait for Pending sync to reach zero. Compare numbers and missed tokens on both screens. Verify online booking resumes and the same slip has only one entry.
+6. Restore internet. Wait for Pending sync to reach zero. Compare numbers and missed tokens on both screens. Verify online booking resumes and the same token has only one entry.
 7. Select Resume automatic control. Disconnect the doctor board, wait for desk control, then advance at the desk. Reconnect and verify that the board receives the updated token and the one-second wait resumes.
 
-The voltage levels, speaker, printer, power switching, timing and button response still require physical tests. The ESP32 uses TLS with [Roots.h](CareQueueUnits/Roots.h) and network time. Update trust anchors if needed and keep verification enabled. [voice.py](voice.py) regenerates the 51 synthetic clips with espeakng-loader 0.2.4 and FFmpeg.
+The voltage levels, speaker, power switching, timing and button response still require physical tests. The ESP32 uses TLS with [Roots.h](CareQueueUnits/Roots.h) and network time. Update trust anchors if needed and keep verification enabled. [voice.py](voice.py) regenerates the 51 synthetic clips with espeakng-loader 0.2.4 and FFmpeg.
